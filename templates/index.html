@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>SafariSync Investor Dashboard</title>
+    <style>
+        body { font-family: sans-serif; padding: 50px; background: #f4f7f6; }
+        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        
+        /* New Scorecard Styling */
+        .scorecard { display: flex; justify-content: space-around; background: #1e272e; color: white; padding: 30px; }
+        .metric-title { margin: 0; color: #808e9b; font-size: 16px; text-transform: uppercase; letter-spacing: 1px;}
+        .metric-value { margin: 10px 0 0 0; font-size: 36px; font-weight: bold; }
+        .text-green { color: #0be881; }
+        .text-gold { color: #ffd32a; }
+
+        h1 { color: #2c3e50; margin-top: 0; }
+        h3 { color: #34495e; margin-bottom: 10px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { padding: 12px; border: 1px solid #ddd; text-align: left; }
+        .btn { background: #27ae60; color: white; border: none; padding: 8px 12px; border-radius: 5px; cursor: pointer; font-weight: bold; }
+        .btn:hover { background: #2ecc71; }
+        .btn-blue { background: #2980b9; margin-top: 10px; }
+        .btn-blue:hover { background: #3498db; }
+        .status-paid { color: #7f8c8d; font-style: italic; }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 14px;}
+        .form-group input { padding: 8px; width: 200px; border: 1px solid #ccc; border-radius: 4px; }
+        .flex-form { display: flex; gap: 20px; align-items: flex-end; }
+    </style>
+</head>
+<body>
+
+    <!-- NEW: The Revenue Scorecard -->
+    <div class="card scorecard">
+        <div style="text-align: center;">
+            <p class="metric-title">Total Volume Processed</p>
+            <p class="metric-value text-green">${{ total_volume }}</p>
+        </div>
+        <div style="text-align: center;">
+            <p class="metric-title">SafariSync Total Profit</p>
+            <p class="metric-value text-gold">${{ total_profit }}</p>
+        </div>
+    </div>
+    
+    <!-- The Booking Form -->
+    <div class="card">
+        <h3>Create New Safari Booking</h3>
+        <form id="bookingForm" class="flex-form" onsubmit="createBooking(event)">
+            <div class="form-group">
+                <label>Client ID (e.g., 4)</label>
+                <input type="number" id="clientId" required>
+            </div>
+            <div class="form-group">
+                <label>Vendor Name</label>
+                <input type="text" id="vendorName" placeholder="e.g. Chobe Lodge" required>
+            </div>
+            <div class="form-group">
+                <label>Total Amount ($)</label>
+                <input type="number" id="totalAmount" placeholder="e.g. 12000" required>
+            </div>
+            <button type="submit" class="btn btn-blue">Secure Funds in Escrow</button>
+        </form>
+    </div>
+
+    <!-- The Ledger Table -->
+    <div class="card">
+        <h1>SafariSync Live Engine</h1>
+        <p>Real-time Escrow Status</p>
+        <table>
+            <tr>
+                <th>Transaction ID</th>
+                <th>Vendor</th>
+                <th>Amount</th>
+                <th>Status</th>
+                <th>Action</th>
+            </tr>
+            {% for tx in transactions %}
+            <tr>
+                <td>{{ tx.id }}</td>
+                <td>{{ tx.destination_vendor }}</td>
+                <td>${{ tx.total_amount }}</td>
+                <td>{{ tx.status }}</td>
+                <td>
+                    {% if tx.status == 'held_in_escrow' %}
+                    <button class="btn" onclick="releaseFunds({{ tx.id }})">Release Funds</button>
+                    {% else %}
+                    <span class="status-paid">Completed</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+
+    <script>
+        function createBooking(event) {
+            event.preventDefault();
+            
+            const clientId = document.getElementById('clientId').value;
+            const vendor = document.getElementById('vendorName').value;
+            const amount = document.getElementById('totalAmount').value;
+
+            const url = `/escrow/deposit/?client_id=${clientId}&amount=${amount}&vendor=${encodeURIComponent(vendor)}`;
+
+            fetch(url, { method: 'POST' })
+            .then(response => response.json())
+            .then(data => {
+                if(data.success) {
+                    alert(data.message);
+                    window.location.reload(); 
+                } else {
+                    alert("Error creating booking.");
+                }
+            })
+            .catch(error => console.error('Error:', error));
+        }
+
+        function releaseFunds(transactionId) {
+            if(confirm("Authorize release of funds for Transaction #" + transactionId + "?")) {
+                fetch('/escrow/payout/' + transactionId, { method: 'POST' })
+                .then(response => response.json())
+                .then(data => {
+                    if(data.success) {
+                        alert("Success! " + data.message + "\nSafariSync Profit: $" + data.payouts.safarisync_profit);
+                        window.location.reload();
+                    } else {
+                        alert("Error: Funds already paid out or transaction not found.");
+                    }
+                })
+                .catch(error => console.error('Error:', error));
+            }
+        }
+    </script>
+</body>
+</html>
