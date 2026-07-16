@@ -1,5 +1,6 @@
-from fastapi import FastAPI, Depends, HTTPException, status, Header
+from fastapi import FastAPI, Depends, HTTPException, status, Header, BackgroundTasks
 from sqlalchemy.orm import Session
+import time
 import models
 from database import engine, SessionLocal
 
@@ -17,6 +18,14 @@ def get_db():
 @app.get("/")
 def root():
     return {"message": "SafariSync API is running!"}
+
+
+# 📡 THE NEW INTEGRATION: Webhook Simulator
+def send_webhook_alert(transaction_id: str, status: str):
+    # This simulates your engine talking to an external travel agency's server
+    print(f"\n[WEBHOOK ALERT] 🚀 Assembling payload for Travel Agency...")
+    time.sleep(3) # Simulating a 3-second network delay across the internet
+    print(f"[WEBHOOK ALERT] ✅ Success! Travel Agency notified. Contract {transaction_id} is '{status}'.\n")
 
 
 # STEP 1: The Handshake 
@@ -71,9 +80,13 @@ def initiate_escrow(
     }
 
 
-# STEP 2 & 3: Payment Vault Confirmation
+# STEP 2 & 3: Payment Vault Confirmation (Now with Webhooks!)
 @app.post("/api/v1/escrow/verify-payment/{transaction_id}")
-def verify_payment(transaction_id: str, db: Session = Depends(get_db)):
+def verify_payment(
+    transaction_id: str, 
+    background_tasks: BackgroundTasks, # 📍 We inject the background task worker here
+    db: Session = Depends(get_db)
+):
     escrow = db.query(models.Transaction).filter(models.Transaction.transaction_id == transaction_id).first()
     if not escrow:
         raise HTTPException(status_code=404, detail="Escrow contract not found.")
@@ -84,6 +97,10 @@ def verify_payment(transaction_id: str, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(escrow)
 
+    # 📍 The millisecond the database is updated, we fire the background task
+    background_tasks.add_task(send_webhook_alert, escrow.transaction_id, escrow.status)
+
+    # The API returns THIS immediately, without waiting for the webhook!
     return {
         "message": "Payment verified by gateway! Funds split applied.",
         "transaction_id": escrow.transaction_id,
@@ -154,15 +171,13 @@ def add_trip_update(
     }
 
 
-# 🚀 NEW STEP: Retrieve Full Contract & Timeline Tracker
+# 🚀 Retrieve Full Contract & Timeline Tracker
 @app.get("/api/v1/escrow/tracker/{transaction_id}")
 def get_escrow_tracker(transaction_id: str, db: Session = Depends(get_db)):
-    # Find the contract
     escrow = db.query(models.Transaction).filter(models.Transaction.transaction_id == transaction_id).first()
     if not escrow:
         raise HTTPException(status_code=404, detail="Escrow contract not found.")
 
-    # Format the timeline updates into a clean list
     timeline = []
     for update in escrow.updates:
         timeline.append({
@@ -171,7 +186,6 @@ def get_escrow_tracker(transaction_id: str, db: Session = Depends(get_db)):
             "timestamp": update.timestamp
         })
 
-    # Return the master payload
     return {
         "transaction_id": escrow.transaction_id,
         "status": escrow.status,
@@ -180,5 +194,5 @@ def get_escrow_tracker(transaction_id: str, db: Session = Depends(get_db)):
             "permit_fee_locked": escrow.permit_fee,
             "currency": escrow.currency
         },
-        "timeline": timeline # 📍 Here is our beautiful trust timeline!
+        "timeline": timeline 
     }
