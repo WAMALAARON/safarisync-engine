@@ -1,6 +1,7 @@
 from fastapi import FastAPI, Depends, HTTPException, status, Header, BackgroundTasks
 from sqlalchemy.orm import Session
 import time
+import requests # 📍 NEW IMPORT: The HTTP Messenger
 import models
 from database import engine, SessionLocal
 
@@ -20,12 +21,27 @@ def root():
     return {"message": "SafariSync API is running!"}
 
 
-# 📡 THE NEW INTEGRATION: Webhook Simulator
+# 📡 THE REAL INTEGRATION: Firing HTTP data across the internet
 def send_webhook_alert(transaction_id: str, status: str):
-    # This simulates your engine talking to an external travel agency's server
-    print(f"\n[WEBHOOK ALERT] 🚀 Assembling payload for Travel Agency...")
-    time.sleep(3) # Simulating a 3-second network delay across the internet
-    print(f"[WEBHOOK ALERT] ✅ Success! Travel Agency notified. Contract {transaction_id} is '{status}'.\n")
+    print(f"\n[WEBHOOK] 🚀 Firing real data across the internet...")
+    
+    # Your live webhook.site catcher's mitt URL
+    webhook_url = "https://webhook.site/6b8be337-c2c4-4e83-9a53-9b0c3340b27d"
+    
+    # This is the exact data the travel agency will receive
+    payload = {
+        "event": "transaction.status_updated",
+        "transaction_id": transaction_id,
+        "new_status": status,
+        "platform": "SafariSync Escrow Engine"
+    }
+    
+    try:
+        # Firing the POST request across the internet
+        response = requests.post(webhook_url, json=payload)
+        print(f"[WEBHOOK] ✅ Success! Remote server accepted the data with Status Code: {response.status_code}\n")
+    except Exception as e:
+        print(f"[WEBHOOK] ❌ Failed to send: {e}\n")
 
 
 # STEP 1: The Handshake 
@@ -80,11 +96,11 @@ def initiate_escrow(
     }
 
 
-# STEP 2 & 3: Payment Vault Confirmation (Now with Webhooks!)
+# STEP 2 & 3: Payment Vault Confirmation 
 @app.post("/api/v1/escrow/verify-payment/{transaction_id}")
 def verify_payment(
     transaction_id: str, 
-    background_tasks: BackgroundTasks, # 📍 We inject the background task worker here
+    background_tasks: BackgroundTasks, 
     db: Session = Depends(get_db)
 ):
     escrow = db.query(models.Transaction).filter(models.Transaction.transaction_id == transaction_id).first()
@@ -97,10 +113,9 @@ def verify_payment(
     db.commit()
     db.refresh(escrow)
 
-    # 📍 The millisecond the database is updated, we fire the background task
+    # Triggering the REAL webhook
     background_tasks.add_task(send_webhook_alert, escrow.transaction_id, escrow.status)
 
-    # The API returns THIS immediately, without waiting for the webhook!
     return {
         "message": "Payment verified by gateway! Funds split applied.",
         "transaction_id": escrow.transaction_id,
